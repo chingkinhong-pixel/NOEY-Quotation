@@ -76,6 +76,141 @@ const DEFAULT_COUNTERTOP = {
 };
 
 // ==========================================
+// 【模块级复用】：定制板件只读计算辅助函数（供内部预览、PDF 与客户分享端共用）
+// ==========================================
+const computePanelDetailsReadOnly = (panel, fallbackMinArea = 0.1) => {
+  const result = {
+    singleActualArea: 0,
+    singleBillableArea: 0,
+    totalBillableArea: 0,
+    qty: 0,
+    finalUnitPrice: 0,
+    panelBaseCost: 0,
+    panelUpgradeCost: 0,
+    panelTotalCost: 0,
+    calculatedUpgrades: []
+  };
+  if (!panel) return result;
+
+  const w = parseFloat(panel.width) || 0;
+  const h = parseFloat(panel.height) || 0;
+  const qty = Math.max(0, parseFloat(panel.qty) || 0);
+  const minArea = (panel.snap_min_area !== undefined && panel.snap_min_area !== null && panel.snap_min_area !== '')
+    ? parseFloat(panel.snap_min_area)
+    : (parseFloat(fallbackMinArea) || 0.1);
+
+  result.qty = qty;
+  if (w > 0 && h > 0 && qty > 0) {
+    result.singleActualArea = (w * h) / 1000000;
+    result.singleBillableArea = Math.max(result.singleActualArea, minArea);
+    result.totalBillableArea = result.singleBillableArea * qty;
+  }
+
+  const baseDoorPrice = parseFloat(panel.snap_door_base_price) || 0;
+  const adj = parseFloat(panel.door_unit_adjustment) || 0;
+  result.finalUnitPrice = baseDoorPrice + adj;
+  result.panelBaseCost = result.totalBillableArea * result.finalUnitPrice;
+
+  let upgTotal = 0;
+  result.calculatedUpgrades = (panel.upgrades || []).map(upg => {
+    const inputQty = parseFloat(upg.input_quantity) || 0;
+    const snapOriginalPrice = parseFloat(upg.snap_original_unit_price) || 0;
+    const priceAdj = parseFloat(upg.unit_price_adjustment) || 0;
+    const snapFinalPrice = snapOriginalPrice + priceAdj;
+    const minQty = parseFloat(upg.minimum_quantity) || 0;
+
+    let calcQty = inputQty;
+    if (upg.calculation_type === '按柜宽自动算') {
+      const sysCalc = w / 1000;
+      calcQty = inputQty > 0 ? Math.max(inputQty, minQty) : sysCalc;
+    } else if (upg.upgrade_effect_type === 'replace') {
+      const baseArea = (upg.manual_door_area !== '' && upg.manual_door_area !== null && !isNaN(parseFloat(upg.manual_door_area)))
+        ? parseFloat(upg.manual_door_area)
+        : result.totalBillableArea;
+      calcQty = Math.max(baseArea, minQty);
+    } else if (upg.calculation_type !== '人工直接输金额' && upg.upgrade_effect_type !== 'manual') {
+      calcQty = Math.max(inputQty, minQty);
+    }
+
+    let finalAmount = 0;
+    if (upg.calculation_type === '人工直接输金额' || upg.upgrade_effect_type === 'manual') {
+      finalAmount = inputQty;
+      calcQty = 1;
+    } else if (upg.upgrade_effect_type === 'replace' && upg.replace_calculation_mode === 'full_price') {
+      finalAmount = calcQty * (snapFinalPrice - baseDoorPrice);
+    } else {
+      finalAmount = calcQty * snapFinalPrice;
+    }
+
+    upgTotal += finalAmount;
+    return {
+      ...upg,
+      calculatedQty: calcQty,
+      finalAmount,
+      snap_final_unit_price: snapFinalPrice
+    };
+  });
+
+  result.panelUpgradeCost = upgTotal;
+  result.panelTotalCost = result.panelBaseCost + result.panelUpgradeCost;
+  return result;
+};
+
+const getPanelsDisplaySummary = (rawPanels, fallbackMinArea = 0.1) => {
+  const sortedPanels = Array.isArray(rawPanels)
+    ? [...rawPanels].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    : [];
+
+  const rows = sortedPanels.map((panel, idx) => ({
+    panel,
+    seq: idx + 1,
+    calc: computePanelDetailsReadOnly(panel, fallbackMinArea)
+  }));
+
+  const totalQty = rows.reduce((sum, r) => sum + (Number(r.calc.qty) || 0), 0);
+  const totalArea = rows.reduce((sum, r) => sum + (Number(r.calc.totalBillableArea) || 0), 0);
+  const baseTotal = rows.reduce((sum, r) => sum + (Number(r.calc.panelBaseCost) || 0), 0);
+
+  const upgMap = new Map();
+  rows.forEach(({ calc }) => {
+    calc.calculatedUpgrades.forEach(upg => {
+      const unitPrice = upg.snap_final_unit_price || 0;
+      const unit = upg.unit || '项';
+      const key = `${upg.name}__${unit}__${unitPrice.toFixed(2)}__${upg.calculation_type || ''}`;
+      if (upgMap.has(key)) {
+        const existing = upgMap.get(key);
+        existing.totalQty += Number(upg.calculatedQty || 0);
+        existing.totalAmount += Number(upg.finalAmount || 0);
+      } else {
+        upgMap.set(key, {
+          key,
+          name: upg.name,
+          unit,
+          unitPrice,
+          calculation_type: upg.calculation_type,
+          totalQty: Number(upg.calculatedQty || 0),
+          totalAmount: Number(upg.finalAmount || 0)
+        });
+      }
+    });
+  });
+
+  const mergedUpgrades = Array.from(upgMap.values());
+  const upgradesTotal = mergedUpgrades.reduce((sum, u) => sum + (Number(u.totalAmount) || 0), 0);
+  const combinedTotal = baseTotal + upgradesTotal;
+
+  return {
+    hasPanels: rows.length > 0,
+    rows,
+    totalQty,
+    totalArea,
+    baseTotal,
+    mergedUpgrades,
+    upgradesTotal,
+    combinedTotal
+  };
+};
+// ==========================================
 // 【组件】：统一规范的条款渲染引擎 (支持 PDF 与移动端)
 // ==========================================
 const RenderTermsBlock = ({ content }) => {
@@ -3883,6 +4018,7 @@ const renderUpgradeModal = () => {
           </div>
 
           {/* 柜体清单主循环区域 (高密度信息折叠) */}
+          {cabinets.length > 0 && (
           <div className="px-8 md:px-12 py-8 print:px-8 print:py-6">
             {Object.entries(groupedCabinets).map(([space, spaceCabinets]) => (
               <div key={space} className="mb-8 print:mb-6 page-break-inside-avoid">
@@ -4109,9 +4245,153 @@ const renderUpgradeModal = () => {
             ))}
           </div>
 
+          )}
+
+          {/* 【第二阶段新增】：PDF / 内部预览版 定制板件明细与工艺汇总 */}
+          {(() => {
+            const panelSummary = getPanelsDisplaySummary(quote.custom_panels, rules?.panel_min_area || 0.1);
+            if (!panelSummary.hasPanels) return null;
+
+            return (
+              <div className={`px-8 md:px-12 py-6 print:px-8 print:py-4 ${cabinets.length > 0 ? 'border-t border-gray-200' : ''}`}>
+                {/* 区块大标题：与空间柜体保持完全一致的视觉规范 */}
+                <div className="flex justify-between items-end border-b-2 border-gray-900 pb-2 mb-4 print:mb-3 page-break-inside-avoid">
+                  <h3 className="text-lg print:text-base font-black text-black tracking-[0.1em] uppercase">定制板件 CUSTOM PANELS</h3>
+                  <span className="text-[10px] print:text-[9px] text-gray-500 font-bold uppercase tracking-widest">/ {panelSummary.rows.length} ITEM(S)</span>
+                </div>
+
+                {/* ① 定制板件明细表格（允许长表格自然跨页，仅锁定单行 tr 不被截断） */}
+                <div className="border border-gray-300 print:border-gray-400 bg-white mb-5 print:mb-3 overflow-hidden">
+                  <table className="w-full text-left border-collapse text-[12px] print:text-[10px]">
+                    <thead>
+                      <tr className="bg-gray-100 border-b border-gray-300 text-gray-700 font-bold">
+                        <th className="py-2 px-2.5 w-10 text-left whitespace-nowrap">序号</th>
+                        <th className="py-2 px-2.5 whitespace-nowrap">项目 / 尺寸(mm)</th>
+                        <th className="py-2 px-2 w-16 text-center whitespace-nowrap">开门方向</th>
+                        <th className="py-2 px-2.5 whitespace-nowrap">材料与配置</th>
+                        <th className="py-2 px-2.5 w-20 text-right whitespace-nowrap">计价面积</th>
+                        <th className="py-2 px-2.5 w-20 text-right whitespace-nowrap">单价</th>
+                        <th className="py-2 px-2 w-12 text-right whitespace-nowrap">数量</th>
+                        <th className="py-2 px-2.5 w-24 text-right whitespace-nowrap">小计</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      {panelSummary.rows.map(({ panel, seq, calc }) => {
+                        const metaParts = [
+                          panel.snap_door_surface_finish,
+                          panel.snap_door_brand,
+                          panel.snap_door_color
+                        ].filter(Boolean);
+                        return (
+                          <tr key={panel.id || seq} className="page-break-inside-avoid">
+                            <td className="py-2 px-2.5 font-mono font-bold text-gray-700 align-top">{seq}</td>
+                            <td className="py-2 px-2.5 align-top">
+                              <div className="font-bold text-gray-900">{panel.name || '定制板件'}</div>
+                              <div className="text-[11px] print:text-[9px] font-mono text-gray-500 whitespace-nowrap">
+                                W{panel.width || 0}×H{panel.height || 0}
+                              </div>
+                              {panel.remark && (
+                                <div className="text-[11px] print:text-[9px] text-rose-600 font-bold mt-0.5">备注: {panel.remark}</div>
+                              )}
+                            </td>
+                            <td className="py-2 px-2 text-center font-bold text-gray-800 align-top whitespace-nowrap">
+                              {panel.open_direction || '-'}
+                            </td>
+                            <td className="py-2 px-2.5 align-top">
+                              <div className="font-bold text-gray-900">{panel.snap_door_name || '-'}</div>
+                              {metaParts.length > 0 && (
+                                <div className="text-[11px] print:text-[9px] text-gray-500 mt-0.5">{metaParts.join(' / ')}</div>
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono font-bold text-gray-900 align-top whitespace-nowrap">
+                              {calc.totalBillableArea.toFixed(3)}㎡
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono font-bold text-gray-900 align-top whitespace-nowrap">
+                              ¥{calc.finalUnitPrice.toFixed(2)}/㎡
+                            </td>
+                            <td className="py-2 px-2 text-right font-mono font-bold text-gray-900 align-top whitespace-nowrap">
+                              {calc.qty}
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono font-bold text-gray-900 align-top whitespace-nowrap">
+                              ¥{calc.panelBaseCost.toFixed(2)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-gray-50 border-t-2 border-gray-300 font-black text-gray-900 page-break-inside-avoid">
+                        <td className="py-2.5 px-2.5 text-left whitespace-nowrap">合计</td>
+                        <td colSpan="3" className="py-2.5 px-2.5"></td>
+                        <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">{panelSummary.totalArea.toFixed(3)}㎡</td>
+                        <td className="py-2.5 px-2.5"></td>
+                        <td className="py-2.5 px-2 text-right font-mono whitespace-nowrap">{panelSummary.totalQty}</td>
+                        <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">¥{panelSummary.baseTotal.toFixed(2)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* ② 定制板件升级工艺与五金汇总（无工艺时自动隐藏） */}
+                {panelSummary.mergedUpgrades.length > 0 && (
+                  <div className="border border-gray-300 print:border-gray-400 bg-white mb-5 print:mb-3 overflow-hidden">
+                    <div className="bg-gray-100 px-3 py-2 print:py-1.5 border-b border-gray-300 font-bold text-gray-900 uppercase tracking-widest text-[10px] print:text-[9px] page-break-inside-avoid">
+                      定制板件升级工艺与五金 PANEL UPGRADES
+                    </div>
+                    <table className="w-full text-left border-collapse text-[12px] print:text-[10px]">
+                      <thead>
+                        <tr className="bg-gray-50 border-b border-gray-200 text-gray-600 font-bold">
+                          <th className="py-2 px-3">升级项目</th>
+                          <th className="py-2 px-3 w-28 text-right whitespace-nowrap">合计数量</th>
+                          <th className="py-2 px-3 w-28 text-right whitespace-nowrap">单价</th>
+                          <th className="py-2 px-3 w-28 text-right whitespace-nowrap">小计</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {panelSummary.mergedUpgrades.map(item => (
+                          <tr key={item.key} className="page-break-inside-avoid">
+                            <td className="py-2 px-3 font-bold text-gray-900">{item.name}</td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-gray-900 whitespace-nowrap">
+                              {Number.isInteger(item.totalQty) ? item.totalQty : item.totalQty.toFixed(2)} {item.unit}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-gray-800 whitespace-nowrap">
+                              {item.calculation_type === '人工直接输金额' ? '人工计价' : `¥${item.unitPrice.toFixed(2)}/${item.unit}`}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-gray-900 whitespace-nowrap">
+                              ¥{item.totalAmount.toFixed(2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-gray-50 border-t-2 border-gray-300 font-black text-gray-900 page-break-inside-avoid">
+                          <td className="py-2.5 px-3 text-left whitespace-nowrap">合计</td>
+                          <td colSpan="2" className="py-2.5 px-3"></td>
+                          <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">¥{panelSummary.upgradesTotal.toFixed(2)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+
+                {/* ③ 定制板件小计汇总条 */}
+                <div className="bg-gray-900 text-white print:bg-gray-100 print:text-black print:border print:border-gray-400 px-4 py-3 print:py-2 flex justify-between items-center text-[12px] print:text-[10px] page-break-inside-avoid">
+                  <div className="font-bold">
+                    定制板件总计
+                    <span className="text-gray-300 print:text-gray-600 font-normal ml-3">
+                      (板件基础 ¥{panelSummary.baseTotal.toFixed(2)}{panelSummary.upgradesTotal > 0 ? ` + 升级工艺 ¥${panelSummary.upgradesTotal.toFixed(2)}` : ''})
+                    </span>
+                  </div>
+                  <div className="font-mono font-black text-base print:text-sm">¥{panelSummary.combinedTotal.toFixed(2)}</div>
+                </div>
+              </div>
+            );
+          })()}
           {/* 【新增】：PDF 版订单附加费用 */}
           {quote.surcharges && quote.surcharges.length > 0 && (() => {
-             const baseGrandTotal = cabinets.reduce((sum, cab) => sum + Number(cab.cabinet_total_price || 0) + (cab.countertop?.enabled ? Number(cab.countertop.subtotal || 0) : 0), 0);
+             const cabinetBaseTotal = cabinets.reduce((sum, cab) => sum + Number(cab.cabinet_total_price || 0) + (cab.countertop?.enabled ? Number(cab.countertop.subtotal || 0) : 0), 0);
+             const panelBusinessTotal = getPanelsDisplaySummary(quote.custom_panels, rules?.panel_min_area || 0.1).combinedTotal;
+             const baseGrandTotal = cabinetBaseTotal + panelBusinessTotal;
              const surchargesTotal = quote.surcharges.reduce((sum, sc) => {
                if (sc.calcType === 'fixed') return sum + (parseFloat(sc.amount) || 0);
                if (sc.calcType === 'unit') return sum + ((parseFloat(sc.qty) || 0) * (parseFloat(sc.amount) || 0));
