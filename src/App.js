@@ -5426,8 +5426,9 @@ const QuoteClientStandalone = ({ quoteId, supabase, NativeSignaturePad, DEFAULT_
         </div>
       </div>
 
-      {/* 明细方案 */}
-      <div className="px-4 mt-2">
+      {/* 明细方案（仅存在空间柜体时渲染） */}
+       {cabinets.length > 0 && (
+       <div className="px-4 mt-2">
         <h2 className="text-sm font-black text-gray-900 tracking-widest uppercase mb-4 pl-3 border-l-4 border-black">定制方案明细</h2>
         <div className="space-y-6">
           {cabinets.map((cab, idx) => {
@@ -5631,14 +5632,151 @@ const QuoteClientStandalone = ({ quoteId, supabase, NativeSignaturePad, DEFAULT_
         </div>
       </div>
 
+      )}
+
+      {/* 【第二阶段新增】：客户分享端 定制板件明细与工艺汇总（严格遵循客户展示权限） */}
+      {(() => {
+        const panelSummary = getPanelsDisplaySummary(quote.custom_panels, rules?.panel_min_area || 0.1);
+        if (!panelSummary.hasPanels) return null;
+
+        return (
+          <div className="px-4 mt-6">
+            {/* 区块标题：左侧对齐定制柜样式，右侧展示定制板件总价与项数 */}
+            <div className="flex justify-between items-end mb-4">
+              <h2 className="text-sm font-black text-gray-900 tracking-widest uppercase pl-3 border-l-4 border-black">
+                定制板件明细
+              </h2>
+              <div className="text-right">
+                <span className="text-sm font-black text-gray-900">¥ {panelSummary.combinedTotal.toFixed(2)}</span>
+                <span className="text-[10px] text-gray-500 font-bold ml-1.5">/ {panelSummary.rows.length} 项</span>
+              </div>
+            </div>
+
+            {/* ① 每项板件卡片（复用客户端现有深色顶条 + 白底卡片风格） */}
+            <div className="space-y-4">
+              {panelSummary.rows.map(({ panel, seq, calc }) => (
+                <div key={panel.id || seq} className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-200">
+                  {/* 深色卡片顶条：序号 + 名称 + 本项小计 */}
+                  <div className="bg-gray-900 text-white p-3 flex justify-between items-center">
+                    <div className="font-black text-sm">{seq}. {panel.name || '定制板件'}</div>
+                    <div className="text-sm font-bold text-white">¥ {calc.panelBaseCost.toFixed(2)}</div>
+                  </div>
+
+                  {/* 材料与配置信息（仅展示客户可见字段，严禁展示底价/调价/最低面积） */}
+                  <div className="p-3">
+                    <div className="bg-gray-50 p-3 rounded-lg border border-gray-100 text-xs space-y-1.5">
+                      <div className="flex justify-between">
+                        <span className="text-gray-500 font-normal">材料类型</span>
+                        <span className="font-bold text-gray-900">{panel.snap_door_name || '-'}</span>
+                      </div>
+                      {panel.snap_door_surface_finish && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 font-normal">表面工艺</span>
+                          <span className="font-bold text-gray-900">{panel.snap_door_surface_finish}</span>
+                        </div>
+                      )}
+                      {panel.snap_door_brand && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 font-normal">指定品牌</span>
+                          <span className="font-bold text-gray-900">{panel.snap_door_brand}</span>
+                        </div>
+                      )}
+                      {panel.snap_door_color && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 font-normal">颜色款式</span>
+                          <span className="font-bold text-gray-900">{panel.snap_door_color}</span>
+                        </div>
+                      )}
+                      {panel.open_direction && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 font-normal">开门方向</span>
+                          <span className="font-bold text-gray-900">{panel.open_direction}</span>
+                        </div>
+                      )}
+                      {panel.remark && (
+                        <div className="mt-1 pt-1.5 border-t border-gray-100 flex justify-between items-start">
+                          <span className="text-gray-500 font-normal">备注</span>
+                          <span className="font-bold text-rose-600 text-right">{panel.remark}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 尺寸与数量行 */}
+                  <div className="px-3 py-1.5 bg-gray-50 border-t border-b border-gray-200 text-xs flex justify-between items-center">
+                    <div>
+                      <span className="text-gray-500 font-normal">尺寸：</span>
+                      <span className="font-bold text-gray-900 whitespace-nowrap">W{panel.width || 0}×H{panel.height || 0}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 font-normal">数量：</span>
+                      <span className="font-bold text-gray-900">{calc.qty} 块</span>
+                    </div>
+                  </div>
+
+                  {/* 计价面积 / 最终单价 / 小计 三列对齐行 */}
+                  <div className="grid grid-cols-3 gap-2 w-full px-3 py-2 bg-gray-50 text-xs items-center">
+                    <div>
+                      <span className="text-gray-500 font-normal">面积：</span>
+                      <span className="font-bold text-gray-900">{calc.totalBillableArea.toFixed(3)}㎡</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 font-normal">单价：</span>
+                      <span className="font-bold text-gray-900">¥{calc.finalUnitPrice.toFixed(2)}/㎡</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-gray-500 font-normal mr-1">小计：</span>
+                      <span className="font-bold text-gray-900">¥{calc.panelBaseCost.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* ② 定制板件升级工艺与五金（无工艺时自动隐藏，不展示重复合计行） */}
+            {panelSummary.mergedUpgrades.length > 0 && (
+              <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-200 mt-4">
+                <div className="p-3 border-b border-gray-100">
+                  <div className="font-bold text-gray-900 text-xs">定制板件升级工艺与五金</div>
+                </div>
+                <div className="space-y-0 text-[10px] md:text-xs">
+                  {panelSummary.mergedUpgrades.map(item => (
+                    <div key={item.key} className="px-3 py-2 border-b border-gray-50 last:border-0">
+                      <div className="font-bold text-gray-900 break-words">{item.name}</div>
+                      <div className="grid grid-cols-3 gap-2 mt-1 items-center">
+                        <div>
+                          <span className="text-gray-500 font-normal">数量：</span>
+                          <span className="font-bold text-gray-900">
+                            {Number.isInteger(item.totalQty) ? item.totalQty : item.totalQty.toFixed(2)}{item.unit}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-gray-500 font-normal">单价：</span>
+                          <span className="font-bold text-gray-900">
+                            {item.calculation_type === '人工直接输金额' ? '人工计价' : `¥${item.unitPrice.toFixed(2)}/${item.unit}`}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-gray-500 font-normal mr-1">小计：</span>
+                          <span className="font-bold text-gray-900">¥{item.totalAmount.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
       {/* 【新增】：独立呈现的订单附加费用 (仅有数据时渲染) */}
           {quote.surcharges && quote.surcharges.length > 0 && (() => {
-             // 客户端复刻基础金额的防循环算总价逻辑
-             const baseGrandTotal = cabinets.reduce((sum, cab) => {
-               const cabUpgs = upgrades.filter(u => u.cabinet_id === cab.id);
-               const upgTotal = cabUpgs.reduce((s, upg) => s + Number(upg.snap_upgrade_price || 0), 0);
+             // 客户端复刻基础金额的防循环算总价逻辑（空间柜体 + 定制板件统一核算）
+             const cabinetBaseTotal = cabinets.reduce((sum, cab) => {
                return sum + Number(cab.cabinet_total_price || 0) + (cab.countertop?.enabled ? Number(cab.countertop.subtotal || 0) : 0);
              }, 0);
+             const panelBusinessTotal = getPanelsDisplaySummary(quote.custom_panels, rules?.panel_min_area || 0.1).combinedTotal;
+             const baseGrandTotal = cabinetBaseTotal + panelBusinessTotal;
              const surchargesTotal = quote.surcharges.reduce((sum, sc) => {
                let val = 0;
                if (sc.calcType === 'fixed') val = parseFloat(sc.amount) || 0;
