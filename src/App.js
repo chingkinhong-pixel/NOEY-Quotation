@@ -4254,11 +4254,18 @@ const renderUpgradeModal = () => {
 
             return (
               <div className={`px-8 md:px-12 py-6 print:px-8 print:py-4 ${cabinets.length > 0 ? 'border-t border-gray-200' : ''}`}>
-                {/* 区块大标题：与空间柜体保持完全一致的视觉规范 */}
-                <div className="flex justify-between items-end border-b-2 border-gray-900 pb-2 mb-4 print:mb-3 page-break-inside-avoid">
-                  <h3 className="text-lg print:text-base font-black text-black tracking-[0.1em] uppercase">定制板件 CUSTOM PANELS</h3>
-                  <span className="text-[10px] print:text-[9px] text-gray-500 font-bold uppercase tracking-widest">/ {panelSummary.rows.length} ITEM(S)</span>
-                </div>
+                {/* 区块大标题：右侧展示定制板件总价与板件数量，与定制柜金额层级保持一致 */}
+                 <div className="flex justify-between items-end border-b-2 border-gray-900 pb-2 mb-4 print:mb-3 page-break-inside-avoid">
+                   <h3 className="text-lg print:text-base font-black text-black tracking-[0.1em] uppercase">定制板件 CUSTOM PANELS</h3>
+                   <div className="flex flex-col items-end">
+                     <span className="text-base print:text-sm font-black text-gray-900 leading-tight">
+                       ¥ {panelSummary.combinedTotal.toFixed(2)}
+                     </span>
+                     <span className="text-[10px] print:text-[9px] text-gray-500 font-bold uppercase tracking-widest mt-0.5">
+                       / {panelSummary.rows.length} ITEM(S)
+                     </span>
+                   </div>
+                 </div>
 
                 {/* ① 定制板件明细表格（已取消底部重复合计行，允许长表格自然跨页） */}
                 <div className={`border border-gray-300 print:border-gray-400 bg-white overflow-hidden ${panelSummary.mergedUpgrades.length > 0 ? 'mb-5 print:mb-3' : ''}`}>
