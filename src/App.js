@@ -4247,7 +4247,7 @@ const renderUpgradeModal = () => {
 
           )}
 
-          {/* 【第二阶段新增】：PDF / 内部预览版 定制板件明细与工艺汇总 */}
+          {/* 【第二阶段新增】：PDF / 内部预览版 定制板件明细与工艺汇总（精简版） */}
           {(() => {
             const panelSummary = getPanelsDisplaySummary(quote.custom_panels, rules?.panel_min_area || 0.1);
             if (!panelSummary.hasPanels) return null;
@@ -4260,8 +4260,8 @@ const renderUpgradeModal = () => {
                   <span className="text-[10px] print:text-[9px] text-gray-500 font-bold uppercase tracking-widest">/ {panelSummary.rows.length} ITEM(S)</span>
                 </div>
 
-                {/* ① 定制板件明细表格（允许长表格自然跨页，仅锁定单行 tr 不被截断） */}
-                <div className="border border-gray-300 print:border-gray-400 bg-white mb-5 print:mb-3 overflow-hidden">
+                {/* ① 定制板件明细表格（已取消底部重复合计行，允许长表格自然跨页） */}
+                <div className={`border border-gray-300 print:border-gray-400 bg-white overflow-hidden ${panelSummary.mergedUpgrades.length > 0 ? 'mb-5 print:mb-3' : ''}`}>
                   <table className="w-full text-left border-collapse text-[12px] print:text-[10px]">
                     <thead>
                       <tr className="bg-gray-100 border-b border-gray-300 text-gray-700 font-bold">
@@ -4319,22 +4319,12 @@ const renderUpgradeModal = () => {
                         );
                       })}
                     </tbody>
-                    <tfoot>
-                      <tr className="bg-gray-50 border-t-2 border-gray-300 font-black text-gray-900 page-break-inside-avoid">
-                        <td className="py-2.5 px-2.5 text-left whitespace-nowrap">合计</td>
-                        <td colSpan="3" className="py-2.5 px-2.5"></td>
-                        <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">{panelSummary.totalArea.toFixed(3)}㎡</td>
-                        <td className="py-2.5 px-2.5"></td>
-                        <td className="py-2.5 px-2 text-right font-mono whitespace-nowrap">{panelSummary.totalQty}</td>
-                        <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">¥{panelSummary.baseTotal.toFixed(2)}</td>
-                      </tr>
-                    </tfoot>
                   </table>
                 </div>
 
-                {/* ② 定制板件升级工艺与五金汇总（无工艺时自动隐藏） */}
+                {/* ② 定制板件升级工艺与五金汇总（无工艺时自动隐藏，已取消底部重复合计行） */}
                 {panelSummary.mergedUpgrades.length > 0 && (
-                  <div className="border border-gray-300 print:border-gray-400 bg-white mb-5 print:mb-3 overflow-hidden">
+                  <div className="border border-gray-300 print:border-gray-400 bg-white overflow-hidden">
                     <div className="bg-gray-100 px-3 py-2 print:py-1.5 border-b border-gray-300 font-bold text-gray-900 uppercase tracking-widest text-[10px] print:text-[9px] page-break-inside-avoid">
                       定制板件升级工艺与五金 PANEL UPGRADES
                     </div>
@@ -4363,27 +4353,9 @@ const renderUpgradeModal = () => {
                           </tr>
                         ))}
                       </tbody>
-                      <tfoot>
-                        <tr className="bg-gray-50 border-t-2 border-gray-300 font-black text-gray-900 page-break-inside-avoid">
-                          <td className="py-2.5 px-3 text-left whitespace-nowrap">合计</td>
-                          <td colSpan="2" className="py-2.5 px-3"></td>
-                          <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">¥{panelSummary.upgradesTotal.toFixed(2)}</td>
-                        </tr>
-                      </tfoot>
                     </table>
                   </div>
                 )}
-
-                {/* ③ 定制板件小计汇总条 */}
-                <div className="bg-gray-900 text-white print:bg-gray-100 print:text-black print:border print:border-gray-400 px-4 py-3 print:py-2 flex justify-between items-center text-[12px] print:text-[10px] page-break-inside-avoid">
-                  <div className="font-bold">
-                    定制板件总计
-                    <span className="text-gray-300 print:text-gray-600 font-normal ml-3">
-                      (板件基础 ¥{panelSummary.baseTotal.toFixed(2)}{panelSummary.upgradesTotal > 0 ? ` + 升级工艺 ¥${panelSummary.upgradesTotal.toFixed(2)}` : ''})
-                    </span>
-                  </div>
-                  <div className="font-mono font-black text-base print:text-sm">¥{panelSummary.combinedTotal.toFixed(2)}</div>
-                </div>
               </div>
             );
           })()}
