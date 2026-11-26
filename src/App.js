@@ -1865,7 +1865,7 @@ const handleCopyPanel = (e, panel) => {
   // 深拷贝：彻底隔离新旧板件及内部所有升级工艺
   const copied = JSON.parse(JSON.stringify(panel));
   copied.id = newId;
-  copied.name = (panel.name || '定制板件') + ' (副本)';
+  copied.name = panel.name || '定制板件';
   copied.sort_order = quotePanels.length + 1;
   copied.upgrades = (copied.upgrades || []).map((u, idx) => ({
     ...u,
@@ -3152,8 +3152,17 @@ const renderUpgradeModal = () => {
                   <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
                     <div className="flex justify-between items-center mb-4 border-b pb-4">
                       <h3 className="font-black text-gray-800">🪵 定制板件基础信息</h3>
-                      <div className="text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-full">
-                        最低计价面积快照: {activePanel.snap_min_area ?? (rules.panel_min_area ?? 0.1)} ㎡/块
+                      <div className="flex items-center gap-2 text-xs font-bold text-gray-600">
+                        <span>最低计价面积</span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={activePanel.snap_min_area ?? (rules.panel_min_area ?? 0.1)}
+                          onChange={e => updateActivePanel('snap_min_area', e.target.value)}
+                          className="w-20 border-2 border-blue-200 bg-blue-50 focus:bg-white px-2 py-1 rounded-lg font-black text-center text-gray-900 outline-none focus:border-blue-400 transition-colors"
+                        />
+                        <span className="text-gray-500">㎡/块</span>
                       </div>
                     </div>
                     <div className="grid grid-cols-5 gap-4">
