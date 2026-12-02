@@ -196,6 +196,12 @@ const getPanelsDisplaySummary = (rawPanels, fallbackMinArea = 0.1) => {
   });
 
   const mergedUpgrades = Array.from(upgMap.values());
+  const totalUpgradeQty = mergedUpgrades.reduce((sum, u) => sum + (Number(u.totalQty) || 0), 0);
+  const formattedUpgradeQty = Number.isInteger(totalUpgradeQty) ? totalUpgradeQty : totalUpgradeQty.toFixed(2);
+  const uniqueUpgradeUnits = Array.from(new Set(mergedUpgrades.map(u => (u.unit || '').trim()).filter(Boolean)));
+  const upgradeQtyDisplay = uniqueUpgradeUnits.length === 1
+    ? `${formattedUpgradeQty} ${uniqueUpgradeUnits[0]}`
+    : `${formattedUpgradeQty}`;
   const upgradesTotal = mergedUpgrades.reduce((sum, u) => sum + (Number(u.totalAmount) || 0), 0);
   const combinedTotal = baseTotal + upgradesTotal;
 
@@ -206,6 +212,8 @@ const getPanelsDisplaySummary = (rawPanels, fallbackMinArea = 0.1) => {
     totalArea,
     baseTotal,
     mergedUpgrades,
+    totalUpgradeQty,
+    upgradeQtyDisplay,
     upgradesTotal,
     combinedTotal
   };
@@ -4256,27 +4264,20 @@ const renderUpgradeModal = () => {
 
           )}
 
-          {/* 【第二阶段新增】：PDF / 内部预览版 定制板件明细与工艺汇总（精简版） */}
+          {/* 【第二阶段统一版】：PDF / 内部预览版 定制板件明细与升级工艺（双表独立合计行） */}
           {(() => {
             const panelSummary = getPanelsDisplaySummary(quote.custom_panels, rules?.panel_min_area || 0.1);
             if (!panelSummary.hasPanels) return null;
 
             return (
               <div className={`px-8 md:px-12 py-6 print:px-8 print:py-4 ${cabinets.length > 0 ? 'border-t border-gray-200' : ''}`}>
-                {/* 区块大标题：右侧展示定制板件总价与板件数量，与定制柜金额层级保持一致 */}
-                 <div className="flex justify-between items-end border-b-2 border-gray-900 pb-2 mb-4 print:mb-3 page-break-inside-avoid">
-                   <h3 className="text-lg print:text-base font-black text-black tracking-[0.1em] uppercase">定制板件 CUSTOM PANELS</h3>
-                   <div className="flex flex-col items-end">
-                     <span className="text-base print:text-sm font-black text-gray-900 leading-tight">
-                       ¥ {panelSummary.combinedTotal.toFixed(2)}
-                     </span>
-                     <span className="text-[10px] print:text-[9px] text-gray-500 font-bold uppercase tracking-widest mt-0.5">
-                       / {panelSummary.rows.length} ITEM(S)
-                     </span>
-                   </div>
-                 </div>
+                {/* 1. 定制板件标题行：右侧仅保留板件数量，不显示总价 */}
+                <div className="flex justify-between items-end border-b-2 border-gray-900 pb-2 mb-4 print:mb-3 page-break-inside-avoid">
+                  <h3 className="text-lg print:text-base font-black text-black tracking-[0.1em] uppercase">定制板件 CUSTOM PANELS</h3>
+                  <span className="text-[10px] print:text-[9px] text-gray-500 font-bold uppercase tracking-widest">/ {panelSummary.rows.length} ITEM(S)</span>
+                </div>
 
-                {/* ① 定制板件明细表格（已取消底部重复合计行，允许长表格自然跨页） */}
+                {/* 2. 定制板件明细表格 + 独立板件合计行（面积 + 数量 + 金额） */}
                 <div className={`border border-gray-300 print:border-gray-400 bg-white overflow-hidden ${panelSummary.mergedUpgrades.length > 0 ? 'mb-5 print:mb-3' : ''}`}>
                   <table className="w-full text-left border-collapse text-[12px] print:text-[10px]">
                     <thead>
@@ -4335,10 +4336,20 @@ const renderUpgradeModal = () => {
                         );
                       })}
                     </tbody>
+                    <tfoot>
+                      <tr className="bg-gray-50 border-t-2 border-gray-300 font-black text-gray-900 page-break-inside-avoid">
+                        <td className="py-2.5 px-2.5 text-left whitespace-nowrap">合计</td>
+                        <td colSpan="3" className="py-2.5 px-2.5"></td>
+                        <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">{panelSummary.totalArea.toFixed(3)}㎡</td>
+                        <td className="py-2.5 px-2.5"></td>
+                        <td className="py-2.5 px-2 text-right font-mono whitespace-nowrap">{panelSummary.totalQty}</td>
+                        <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">¥{panelSummary.baseTotal.toFixed(2)}</td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
 
-                {/* ② 定制板件升级工艺与五金汇总（无工艺时自动隐藏，已取消底部重复合计行） */}
+                {/* 3. 定制板件升级工艺与五金 + 独立工艺合计行（总数量 + 总金额，无工艺自动隐藏） */}
                 {panelSummary.mergedUpgrades.length > 0 && (
                   <div className="border border-gray-300 print:border-gray-400 bg-white overflow-hidden">
                     <div className="bg-gray-100 px-3 py-2 print:py-1.5 border-b border-gray-300 font-bold text-gray-900 uppercase tracking-widest text-[10px] print:text-[9px] page-break-inside-avoid">
@@ -4369,6 +4380,14 @@ const renderUpgradeModal = () => {
                           </tr>
                         ))}
                       </tbody>
+                      <tfoot>
+                        <tr className="bg-gray-50 border-t-2 border-gray-300 font-black text-gray-900 page-break-inside-avoid">
+                          <td className="py-2.5 px-3 text-left whitespace-nowrap">合计</td>
+                          <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">{panelSummary.upgradeQtyDisplay}</td>
+                          <td className="py-2.5 px-3"></td>
+                          <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">¥{panelSummary.upgradesTotal.toFixed(2)}</td>
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 )}
@@ -5643,35 +5662,30 @@ const QuoteClientStandalone = ({ quoteId, supabase, NativeSignaturePad, DEFAULT_
 
       )}
 
-      {/* 【第二阶段新增】：客户分享端 定制板件明细与工艺汇总（严格遵循客户展示权限） */}
+      {/* 【第二阶段统一版】：客户分享端 定制板件明细与升级工艺（双独立合计行，严格遵循客户权限） */}
       {(() => {
         const panelSummary = getPanelsDisplaySummary(quote.custom_panels, rules?.panel_min_area || 0.1);
         if (!panelSummary.hasPanels) return null;
 
         return (
           <div className="px-4 mt-6">
-            {/* 区块标题：左侧对齐定制柜样式，右侧展示定制板件总价与项数 */}
+            {/* 1. 区块标题：右侧仅保留板件数量，不显示总价 */}
             <div className="flex justify-between items-end mb-4">
               <h2 className="text-sm font-black text-gray-900 tracking-widest uppercase pl-3 border-l-4 border-black">
                 定制板件明细
               </h2>
-              <div className="text-right">
-                <span className="text-sm font-black text-gray-900">¥ {panelSummary.combinedTotal.toFixed(2)}</span>
-                <span className="text-[10px] text-gray-500 font-bold ml-1.5">/ {panelSummary.rows.length} 项</span>
-              </div>
+              <span className="text-[10px] text-gray-500 font-bold uppercase tracking-widest">/ {panelSummary.rows.length} ITEM(S)</span>
             </div>
 
-            {/* ① 每项板件卡片（复用客户端现有深色顶条 + 白底卡片风格） */}
+            {/* 2. 板件明细卡片列表 + 独立板件合计行 */}
             <div className="space-y-4">
               {panelSummary.rows.map(({ panel, seq, calc }) => (
                 <div key={panel.id || seq} className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-200">
-                  {/* 深色卡片顶条：序号 + 名称 + 本项小计 */}
                   <div className="bg-gray-900 text-white p-3 flex justify-between items-center">
                     <div className="font-black text-sm">{seq}. {panel.name || '定制板件'}</div>
                     <div className="text-sm font-bold text-white">¥ {calc.panelBaseCost.toFixed(2)}</div>
                   </div>
 
-                  {/* 材料与配置信息（仅展示客户可见字段，严禁展示底价/调价/最低面积） */}
                   <div className="p-3">
                     <div className="bg-gray-50 p-3 rounded-lg border border-gray-100 text-xs space-y-1.5">
                       <div className="flex justify-between">
@@ -5711,7 +5725,6 @@ const QuoteClientStandalone = ({ quoteId, supabase, NativeSignaturePad, DEFAULT_
                     </div>
                   </div>
 
-                  {/* 尺寸与数量行 */}
                   <div className="px-3 py-1.5 bg-gray-50 border-t border-b border-gray-200 text-xs flex justify-between items-center">
                     <div>
                       <span className="text-gray-500 font-normal">尺寸：</span>
@@ -5723,7 +5736,6 @@ const QuoteClientStandalone = ({ quoteId, supabase, NativeSignaturePad, DEFAULT_
                     </div>
                   </div>
 
-                  {/* 计价面积 / 最终单价 / 小计 三列对齐行 */}
                   <div className="grid grid-cols-3 gap-2 w-full px-3 py-2 bg-gray-50 text-xs items-center">
                     <div>
                       <span className="text-gray-500 font-normal">面积：</span>
@@ -5742,7 +5754,19 @@ const QuoteClientStandalone = ({ quoteId, supabase, NativeSignaturePad, DEFAULT_
               ))}
             </div>
 
-            {/* ② 定制板件升级工艺与五金（无工艺时自动隐藏，不展示重复合计行） */}
+            {/* 板件明细独立合计行（面积 + 数量 + 金额） */}
+            <div className="mt-3 bg-gray-50 border border-gray-300 rounded-xl px-3 py-2.5 text-xs font-black text-gray-900">
+              <div className="flex justify-between items-center gap-2">
+                <span className="whitespace-nowrap">合计</span>
+                <div className="flex items-center gap-3 font-mono whitespace-nowrap">
+                  <span>{panelSummary.totalArea.toFixed(3)}㎡</span>
+                  <span>{panelSummary.totalQty} 块</span>
+                  <span>¥{panelSummary.baseTotal.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. 定制板件升级工艺与五金 + 独立工艺合计行（总数量 + 总金额） */}
             {panelSummary.mergedUpgrades.length > 0 && (
               <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-200 mt-4">
                 <div className="p-3 border-b border-gray-100">
@@ -5772,6 +5796,11 @@ const QuoteClientStandalone = ({ quoteId, supabase, NativeSignaturePad, DEFAULT_
                       </div>
                     </div>
                   ))}
+                </div>
+                <div className="px-3 py-2.5 bg-gray-50 border-t-2 border-gray-300 grid grid-cols-3 gap-2 items-center text-xs font-black text-gray-900">
+                  <div className="whitespace-nowrap">合计</div>
+                  <div className="text-center font-mono whitespace-nowrap">{panelSummary.upgradeQtyDisplay}</div>
+                  <div className="text-right font-mono whitespace-nowrap">¥{panelSummary.upgradesTotal.toFixed(2)}</div>
                 </div>
               </div>
             )}
